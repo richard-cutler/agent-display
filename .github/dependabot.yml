@@ -1,0 +1,33 @@
+# Weekly update pull requests for the Go modules, the frontend's packages
+# (pnpm lockfile), the actions the workflows use and the base image of the
+# integration test image.
+#
+# These pins are outside Dependabot's reach and are raised by hand: the Go
+# release (go.mod's toolchain line and docker/go-toolchain, which
+# scripts/ci.sh check keeps in agreement), and the Node, pnpm and
+# govulncheck versions at the top of scripts/ci.sh.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      # One pull request for the build and test tools.
+      dev-dependencies:
+        dependency-type: development
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly

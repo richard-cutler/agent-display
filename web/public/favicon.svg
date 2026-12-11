@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>agent-display</title>
+  <rect x="2" y="4" width="28" height="20" rx="3.5" fill="#0b6e78"/>
+  <rect x="5" y="7" width="22" height="14" rx="1.5" fill="#12272b"/>
+  <path d="M12 28h8M16 24v4" fill="none" stroke="#0b6e78" stroke-width="3" stroke-linecap="round"/>
+  <path d="M12 9.5l9 5.2-3.9.9 2 3.6-1.9 1-2-3.6-2.7 2.8z" fill="#fff"/>
+</svg>

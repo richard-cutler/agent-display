@@ -1,0 +1,38 @@
+# Go build output, including the Linux helpers `make dist` builds for
+# the darwin binaries to embed
+/bin/
+/dist/
+/internal/backend/docker/helperbin/*.gz
+*.test
+*.out
+*.prof
+coverage.*
+
+# Frontend: dependencies, build output (except the placeholder that keeps
+# go:embed working before the first build), Playwright output
+/web/node_modules/
+/web/dist/*
+!/web/dist/.gitkeep
+/web/test-results/
+/web/playwright-report/
+/web/blob-report/
+*.tsbuildinfo
+
+# Local environment files, which tend to hold secrets
+.env*
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Core dumps of a crashed test or X server: files named core or
+# core.<pid>, in whatever directory the process ran in. A directory
+# named core (a Go package, say) is not ignored.
+core
+!core/
+core.[0-9]*
+
+# Private design notes, kept out of the published tree.
+/planning/

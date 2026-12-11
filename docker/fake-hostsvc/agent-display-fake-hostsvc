@@ -1,0 +1,7 @@
+#!/bin/sh
+# A D-Bus service that only records that it was started. The test image
+# installs it in the standard session service directory, so a session
+# bus that activates host services starts it and the host-service test
+# sees the marker file.
+touch "${AGENT_DISPLAY_FAKE_HOSTSVC_MARKER:-/tmp/agent-display-fake-hostsvc.started}"
+exec sleep 30

@@ -1,0 +1,36 @@
+// Formatter and linter for web/: `pnpm lint` checks, `pnpm format` writes.
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": ["**", "!dist", "!test-results", "!playwright-report", "!blob-report"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 140
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always"
+    }
+  },
+  "linter": {
+    "rules": {
+      "style": {
+        // The specs, and a few places in src/, assert what
+        // noUncheckedIndexedAccess can't see: an index just checked, an
+        // element the page always has.
+        "noNonNullAssertion": "off",
+        // style.css is ordered by component, with each component's state
+        // and focus rules after its base rules, wherever that falls.
+        "noDescendingSpecificity": "off"
+      },
+      "complexity": {
+        // [hidden] and the reduced-motion rule must win over every
+        // component rule; that is what !important is for.
+        "noImportantStyles": "off"
+      }
+    }
+  }
+}

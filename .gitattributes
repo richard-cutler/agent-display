@@ -1,0 +1,10 @@
+# Text files are stored and checked out with LF line endings.
+* text=auto eol=lf
+
+# A shell script with CRLF line endings does not run.
+*.sh text eol=lf
+docker/fake-hostsvc/agent-display-fake-hostsvc text eol=lf
+
+# Lockfiles: collapsed in diffs on GitHub.
+go.sum linguist-generated=true
+web/pnpm-lock.yaml linguist-generated=true

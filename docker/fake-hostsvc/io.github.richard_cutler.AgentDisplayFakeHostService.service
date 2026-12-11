@@ -1,0 +1,6 @@
+# Test only: a D-Bus service that the host-service integration test
+# (internal/session) uses to check that a session's private bus never
+# activates services of the host. Not part of an installation.
+[D-BUS Service]
+Name=io.github.richard_cutler.AgentDisplayFakeHostService
+Exec=/usr/local/bin/agent-display-fake-hostsvc

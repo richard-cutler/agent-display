@@ -1,0 +1,162 @@
+# Tests every push to main and every pull request, and publishes a GitHub
+# release for a v* tag. A weekly run on main notices vulnerabilities newly
+# reported in the Go standard library or the dependencies.
+#
+# Every step's logic lives in scripts/ci.sh, scripts/release.sh and the
+# Makefile, so it can be run by hand in a throwaway debian:trixie
+# container (setup changes the system and the ownership of the checkout,
+# so use a copy of the repository, not your working tree):
+#
+#   docker run --rm -it --shm-size 512m -v "$PWD:/src" -w /src debian:trixie \
+#     sh -c 'apt-get update && apt-get install -y git && scripts/ci.sh setup && scripts/ci.sh test'
+#
+# The test and release jobs run in a debian:trixie container on the
+# hosted runner, which has the packages the integration tests need
+# (docker/packages.txt). The docker job runs on the runner itself, and
+# the macos job on a hosted macOS runner. A release needs all three.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  schedule:
+    # Mondays at 05:17 UTC.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the run of the older one. Runs
+# on main and on tags always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: debian:trixie
+      # Chromium and Xtigervnc want more than docker's default 64 MB.
+      options: --shm-size=512m
+    steps:
+      # Without git in the image, checkout would download an archive with
+      # no .git directory, and the Makefile's version stamp needs one.
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The checkout belongs to the runner's user, not to the container's
+      # root, and scripts/ci.sh setup gives it to the ci user. This lets
+      # root's git commands work on it either way; scripts/ci.sh as-user
+      # does the same for the ci user.
+      - name: Mark the checkout as safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install the test packages, Go, Node and pnpm
+        run: scripts/ci.sh setup
+      - name: Lint the scripts and check the pinned Go release
+        run: scripts/ci.sh check
+      - name: Lint, darwin vet, unit, race, frontend build, integration, Playwright, cross builds, oldest Go
+        run: scripts/ci.sh test
+      - name: Check the binaries for known vulnerabilities
+        run: scripts/ci.sh as-user scripts/ci.sh vulncheck
+      - name: Keep Playwright's output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-test-results
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The Docker backend's integration tests start their own containers
+  # with --net=host, so they run on the runner itself, where docker is,
+  # and skip in the test job's container.
+  docker:
+    name: Docker backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Go
+        run: |
+          docker/install-go.sh "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # The first test builds the desktop image (docker/desktop/Dockerfile).
+      - name: Docker backend integration tests
+        run: go test -tags integration -count=1 -timeout 25m ./internal/backend/docker/...
+
+  # The darwin build natively: vet and the unit tests on a Mac. The
+  # hosted macOS runners have no Docker, so the Docker backend's
+  # integration tests run only in the docker job, on Linux.
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # docker/install-go.sh has checksums for the Linux tarballs only, so
+      # setup-go installs the same pinned release here.
+      - name: Read the pinned Go release
+        id: go
+        run: echo "version=$(sed -n 's/^GO_VERSION=//p' docker/go-toolchain)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          cache: false
+      - name: Vet
+        run: |
+          go vet ./...
+          go vet -tags integration ./...
+        env:
+          GOTOOLCHAIN: local
+      - name: Unit tests
+        run: go test -count=1 ./...
+        env:
+          GOTOOLCHAIN: local
+
+  release:
+    name: Release
+    needs: [test, docker, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # git describe needs the tags for the version string.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Mark the checkout as safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install the build tools
+        run: scripts/ci.sh setup
+      - name: Build the release files
+        run: scripts/ci.sh as-user make release VERSION="${GITHUB_REF_NAME}"
+      # govulncheck in binary mode, on the files about to be published.
+      - name: Check the release binaries for known vulnerabilities
+        run: scripts/ci.sh as-user scripts/ci.sh vulncheck
+      - name: Publish the release
+        run: scripts/release.sh publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,42 @@
+# Debian packages of the integration test system, one per line. Both
+# docker/Dockerfile and scripts/ci.sh setup install exactly this list, so
+# scripts/itest.sh and CI test against the same system. Text after a # is
+# a comment.
+
+# What agent-display needs at run time.
+tigervnc-standalone-server
+openbox
+xdotool
+wmctrl
+x11-utils
+xclip
+fonts-dejavu-core
+dbus-bin
+
+# X clients that put windows on a desktop: xterm, zenity (GTK),
+# featherpad (Qt), and chromium for the environment and open-url tests.
+xterm
+zenity
+featherpad
+chromium
+
+# python3 for the webbrowser case of the open-url test; fish to evaluate
+# the output of `agent-display env --shell fish`.
+python3
+fish
+
+# gio, python3-gi and GTK's introspection data for the GIO and GTK link
+# tests of the session's shims; file(1) so that xdg-mime finds the type
+# of a local file as on a desktop system.
+libglib2.0-bin
+python3-gi
+gir1.2-gtk-3.0
+file
+
+# Tools the build and the tests call.
+git
+ca-certificates
+curl
+procps
+psmisc
+make
