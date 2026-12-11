@@ -42,13 +42,26 @@ The Linux packages aren't needed with the [Docker backend](docs/docker.md), whic
 
 ### Installer
 
-`install.sh` from the [releases page](https://github.com/richard-cutler/agent-display/releases) downloads the binary for your system, checks it against `SHA256SUMS` and installs it to `~/.local/bin`. It then lists the browsers it found that have an app mode (Google Chrome, Chromium, Microsoft Edge, Brave and Vivaldi, with your default browser first) and installs a launcher for the dashboard in the one you pick: "Agent Display" in your applications menu on Linux, `~/Applications/Agent Display.app` on macOS. The launcher opens the dashboard in its own window; with no session running, it shows a notification instead, since the dashboard runs only while a session does.
-
 ```sh
 curl -fsSL https://github.com/richard-cutler/agent-display/releases/latest/download/install.sh | sh
 ```
 
-To read the script before it runs, or check it against `SHA256SUMS` too, download the files and run it on the binary. It checks the binary against the `SHA256SUMS` next to it.
+This installs the binary for your system to `~/.local/bin`, checked against the release's `SHA256SUMS`. It then asks which browser to use (Chrome, Chromium, Edge, Brave or Vivaldi) and adds an "Agent Display" launcher that opens the dashboard in its own window: in your applications menu on Linux, in `~/Applications` on macOS. With no session running, the launcher shows a notification instead.
+
+`install.sh` is on the [releases page](https://github.com/richard-cutler/agent-display/releases). Its options can be combined:
+
+```sh
+install.sh --yes              # don't ask; use the default browser
+install.sh --browser brave    # or chrome, chromium, edge, vivaldi, or a path
+install.sh --no-launcher      # install only the binary
+install.sh --prefix ~/tools   # install to ~/tools/bin
+install.sh --version v1.0.0   # a release other than the latest
+install.sh --skill            # also install the agent skill for Claude Code
+install.sh --uninstall        # remove everything the installer wrote
+install.sh --help             # list the options
+```
+
+To read the script before it runs, or check it against `SHA256SUMS` too, download the files and run it on the binary. It checks the binary against the `SHA256SUMS` next to it, and takes the same options.
 
 ```sh
 asset=agent-display-linux-amd64   # or -linux-arm64, -darwin-arm64, -darwin-amd64
@@ -57,8 +70,6 @@ curl -fLO "$base/install.sh" -O "$base/$asset" -O "$base/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | sha256sum -c   # shasum -a 256 -c on macOS
 sh install.sh "./$asset"
 ```
-
-`--browser chrome` (or `chromium`, `edge`, `brave`, `vivaldi`, or a path) and `--yes` skip the question, `--no-launcher` installs only the binary, `--prefix DIR` installs into `DIR/bin`, `--version vX.Y.Z` picks a release and `--skill` also copies the agent skill to `~/.claude/skills/agent-display`. `sh install.sh --uninstall` removes everything the installer wrote. `sh install.sh --help` lists the options.
 
 ### Release binary
 
