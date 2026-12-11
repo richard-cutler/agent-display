@@ -10,10 +10,14 @@
 #   docker run --rm -it --shm-size 512m -v "$PWD:/src" -w /src debian:trixie \
 #     sh -c 'apt-get update && apt-get install -y git && scripts/ci.sh setup && scripts/ci.sh test'
 #
-# The test and release jobs run in a debian:trixie container on the
-# hosted runner, which has the packages the integration tests need
-# (docker/packages.txt). The docker job runs on the runner itself, and
-# the macos job on a hosted macOS runner. A release needs all three.
+# `scripts/ci.sh test` runs every test group in turn; here each group
+# (lint, unit, race, integration, e2e, e2e-real, build) is a job of its
+# own, as `scripts/ci.sh test GROUP`.
+#
+# The test, vulncheck and release jobs run in a debian:trixie container
+# on the hosted runner, which has the packages the integration tests
+# need (docker/packages.txt). The docker job runs on the runner itself,
+# and the macos job on a hosted macOS runner. A release needs every job.
 name: CI
 
 on:
@@ -36,10 +40,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # One job per test group of scripts/ci.sh, side by side, so each passes
+  # or fails by itself and can be rerun alone.
   test:
-    name: Test
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: lint
+            name: Lint
+          - group: unit
+            name: Unit tests
+          - group: race
+            name: Unit tests (race detector)
+          - group: integration
+            name: Integration tests
+          - group: e2e
+            name: Playwright (mock dashboard)
+          - group: e2e-real
+            name: Playwright (real dashboard)
+          - group: build
+            name: Cross builds and oldest Go
     container:
       image: debian:trixie
       # Chromium and Xtigervnc want more than docker's default 64 MB.
@@ -62,20 +86,44 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install the test packages, Go, Node and pnpm
         run: scripts/ci.sh setup
-      - name: Lint the scripts and check the pinned Go release
-        run: scripts/ci.sh check
-      - name: Lint, darwin vet, unit, race, frontend build, integration, Playwright, cross builds, oldest Go
-        run: scripts/ci.sh test
-      - name: Check the binaries for known vulnerabilities
-        run: scripts/ci.sh as-user scripts/ci.sh vulncheck
+      - name: ${{ matrix.name }}
+        run: scripts/ci.sh test "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
       - name: Keep Playwright's output
-        if: failure()
+        if: failure() && startsWith(matrix.group, 'e2e')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-test-results
+          name: playwright-test-results-${{ matrix.group }}
           path: web/test-results
           if-no-files-found: ignore
           retention-days: 14
+
+  # govulncheck in binary mode on the binaries a release would ship. It
+  # fails when the pinned Go release or a dependency has a known
+  # vulnerability, which can happen with no change to the repository.
+  vulncheck:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Mark the checkout as safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install the build tools
+        run: scripts/ci.sh setup
+      - name: Build the binaries
+        run: scripts/ci.sh as-user make dist
+      - name: Check the binaries for known vulnerabilities
+        run: scripts/ci.sh as-user scripts/ci.sh vulncheck
 
   # The Docker backend's integration tests start their own containers
   # with --net=host, so they run on the runner itself, where docker is,
@@ -129,7 +177,7 @@ jobs:
 
   release:
     name: Release
-    needs: [test, docker, macos]
+    needs: [test, vulncheck, docker, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30

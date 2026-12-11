@@ -10,11 +10,19 @@
 #   scripts/ci.sh setup         install those packages, gcc, Go, Node and pnpm, and
 #                               the unprivileged user the tests run as
 #   scripts/ci.sh as-user CMD   run CMD as that user with a private XDG_RUNTIME_DIR
-#   scripts/ci.sh test          lint, darwin vet, unit and race tests, frontend build,
-#                               integration tests, Playwright on the mock and on a
-#                               real dashboard, cross builds, a build with the oldest
-#                               Go that go.mod allows (as the user); CI runs
-#                               vulncheck next
+#   scripts/ci.sh test [GROUP...]
+#                               the test groups (as the user), all of them when none
+#                               is named. CI runs each as a job of its own:
+#                                 lint         check, gofmt, vet, the frontend's linter,
+#                                              darwin vet
+#                                 unit         the unit tests
+#                                 race         the unit tests with the race detector
+#                                 integration  frontend build, integration tests
+#                                 e2e          Playwright on the mock dashboard
+#                                 e2e-real     Playwright on a real dashboard
+#                                 build        cross builds, a build with the oldest
+#                                              Go that go.mod allows
+#                               vulncheck is a job of its own too
 #   scripts/ci.sh check         shellcheck the scripts; check that go.mod's toolchain
 #                               line names the Go release docker/go-toolchain pins and
 #                               that docker/packages.txt lists packages
@@ -59,7 +67,9 @@ usage: scripts/ci.sh COMMAND
                       Node and pnpm system-wide, add the user the tests run as and
                       give the checkout to that user
   as-user CMD...      run CMD as that user
-  test                everything CI tests, on the system that setup makes
+  test [GROUP...]     the test groups CI runs, on the system that setup makes:
+                      lint, unit, race, integration, e2e, e2e-real, build
+                      (all of them when none is named)
   check               shellcheck the scripts; compare go.mod with docker/go-toolchain
   vulncheck           govulncheck on the binaries in dist/
   install-node PREFIX unpack the pinned Node release into PREFIX
@@ -179,35 +189,81 @@ as_user() {
 		PATH="/usr/local/bin:/usr/bin:/bin" "$@"
 }
 
+# The test groups, in the order `test` runs them when it is given none.
+# Each one stands alone on the system that setup makes, so CI runs each
+# as a job of its own and one failing doesn't stop the others.
+test_groups="lint unit race integration e2e e2e-real build"
+
+# step CMD...: run CMD as the CI user, folded in the job's log.
+step() {
+	echo "::group::$*"
+	"$repo/scripts/ci.sh" as-user "$@"
+	echo "::endgroup::"
+}
+
+# Playwright's Chromium, once per run. It needs system libraries, which
+# only root can install; the browser itself goes to
+# PLAYWRIGHT_BROWSERS_PATH. playwright comes from the frontend's
+# dependencies.
+playwright_browser() {
+	[ -z "${playwright_installed:-}" ] || return 0
+	step make web-install
+	(cd web && pnpm exec playwright install --with-deps chromium)
+	chown -R "$CI_USER:$CI_USER" "$PLAYWRIGHT_BROWSERS_PATH"
+	playwright_installed=1
+}
+
+run_group() {
+	case $1 in
+	lint)
+		step make check
+		# lint installs the frontend's dependencies for its pnpm lint.
+		step make lint
+		# The darwin build, type-checked here; CI's macos job runs its tests.
+		step make vet-darwin
+		;;
+	unit) step make unit ;;
+	race) step make race ;;
+	integration)
+		step make web
+		step make integration-local
+		;;
+	e2e)
+		playwright_browser
+		step make e2e
+		;;
+	e2e-real)
+		playwright_browser
+		step make e2e-real
+		;;
+	build)
+		step make dist
+		step make build-min-go
+		;;
+	*) die "test: no group $1; the groups are: $test_groups" ;;
+	esac
+}
+
+# run_tests [GROUP...]: the named groups, or all of them.
 run_tests() {
 	cd "$repo"
+	# shellcheck disable=SC2086 # one word per group
+	[ $# -gt 0 ] || set -- $test_groups
+	for g in "$@"; do
+		case " $test_groups " in
+		*" $g "*) ;;
+		*) die "test: no group $g; the groups are: $test_groups" ;;
+		esac
+	done
 	# Give the workspace back to root at the end, pass or fail, so later
 	# steps that run as root (the checkout action's post step, artifact
 	# uploads) own the files they touch.
 	if [ "$(id -u)" = 0 ]; then
 		trap 'chown -R 0:0 "$repo"' EXIT
 	fi
-	step() {
-		echo "::group::$*"
-		"$0" as-user "$@"
-		echo "::endgroup::"
-	}
-	# lint installs the frontend's dependencies for its pnpm lint.
-	step make lint
-	# The darwin build, type-checked here; CI's macos job runs its tests.
-	step make vet-darwin
-	step make unit
-	step make race
-	step make web
-	step make integration-local
-	# Playwright's browser needs system libraries, which only root can
-	# install; the browser itself goes to PLAYWRIGHT_BROWSERS_PATH.
-	(cd web && pnpm exec playwright install --with-deps chromium)
-	chown -R "$CI_USER:$CI_USER" "$PLAYWRIGHT_BROWSERS_PATH"
-	step make e2e
-	step make e2e-real
-	step make dist
-	step make build-min-go
+	for g in "$@"; do
+		run_group "$g"
+	done
 }
 
 check() {
@@ -245,7 +301,10 @@ as-user)
 	[ $# -gt 0 ] || die "usage: scripts/ci.sh as-user CMD..."
 	as_user "$@"
 	;;
-test) run_tests ;;
+test)
+	shift
+	run_tests "$@"
+	;;
 check) check ;;
 vulncheck) vulncheck ;;
 install-node)
